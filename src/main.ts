@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import './style.css';
-import { createToyPlazaMaterial } from './groundShader';
+import { createCixianCityGround } from './groundShader';
+import { buildCixianCityDiorama, type CixianCityResult } from './cixianWorld';
 import { ToyAudio } from './audio';
 import {
   HEROES,
@@ -15,15 +16,11 @@ import {
   type PassiveId,
   type WeaponId,
 } from './data';
-import {
-  createBoomerangMesh,
-  createDroneMesh,
-  createToyBoss,
-  createToySlime,
-} from './toyEntities';
+import { createDroneMesh, createToyBoss, createToySlime } from './toyEntities';
 
 interface EnemyEnt {
   node: THREE.Group;
+  hpBar?: THREE.Mesh;
   x: number; z: number;
   hp: number; maxHp: number;
   speed: number;
@@ -34,6 +31,18 @@ interface EnemyEnt {
   flash: number;
   slamCd: number;
   hopPhase: number;
+}
+
+interface JarEnt {
+  node: THREE.Group;
+  x: number; z: number;
+  hp: number;
+}
+
+interface PickupEnt {
+  mesh: THREE.Group;
+  x: number; z: number;
+  kind: 'heal' | 'magnet';
 }
 
 interface ProjEnt {
@@ -85,15 +94,36 @@ const ALL_MODELS = [
   'cixian/hero_lianpo',
   'cixian/hero_feitian',
   'cixian/hero_cizhou',
+  'cixian/mob_chariot',
   'cixian/mob_lion',
   'cixian/mob_qilin',
   'cixian/boss_zhenmushou',
   'cixian/landmark_gulou',
   'cixian/prop_ding',
+  'cixian/prop_meiping',
+  'cixian/prop_pillar',
 ];
 
-const SLIME_COLORS = [0x3be8a0, 0x3cc8ff, 0xffb838, 0xff6b9d];
-const GULOU_POS = { x: 0, z: -13.5, radius: 4.0 };
+function createCrescentSlashMesh(evo: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const arcGeo = new THREE.TorusGeometry(evo ? 1.15 : 0.82, evo ? 0.16 : 0.12, 8, 24, Math.PI * 0.92);
+  const arcMat = new THREE.MeshBasicMaterial({
+    color: evo ? 0xffd233 : 0xff6238,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const arc = new THREE.Mesh(arcGeo, arcMat);
+  arc.rotation.x = Math.PI * 0.5;
+  arc.rotation.z = -Math.PI * 0.46;
+
+  const coreGeo = new THREE.TorusGeometry(evo ? 1.15 : 0.82, evo ? 0.08 : 0.06, 6, 20, Math.PI * 0.82);
+  const core = new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: 0xfff8d6 }));
+  core.rotation.x = Math.PI * 0.5;
+  core.rotation.z = -Math.PI * 0.41;
+
+  g.add(arc, core);
+  return g;
+}
 
 class CixianIdiomGame {
   private canvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
@@ -104,10 +134,11 @@ class CixianIdiomGame {
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
-  private groundMat = createToyPlazaMaterial();
+  private groundMat = createCixianCityGround();
   private groundMesh!: THREE.Mesh;
 
   private models: Record<string, THREE.Object3D> = {};
+  private city: CixianCityResult | null = null;
   private worldRoot = new THREE.Group();
   private fxRoot = new THREE.Group();
   private heroGroup = new THREE.Group();
@@ -116,7 +147,7 @@ class CixianIdiomGame {
   private heroRing!: THREE.Mesh;
   private heroShadow!: THREE.Mesh;
 
-  private gemGeo = new THREE.OctahedronGeometry(0.26, 0);
+  private gemGeo = new THREE.OctahedronGeometry(0.28, 0);
   private sparkGeo = new THREE.SphereGeometry(0.14, 8, 8);
 
   // Run state
@@ -137,6 +168,8 @@ class CixianIdiomGame {
   private xpNext = 18;
   private runTime = 0;
   private kills = 0;
+  private combo = 0;
+  private comboTimer = 0;
   private runCoins = 0;
   private nextBossTime = 55;
   private spawnAccum = 0;
@@ -146,6 +179,8 @@ class CixianIdiomGame {
   private wCd: Record<WeaponId, number> = { lanling: 0, biyu: 0, qishe: 0, weiwei: 0, huangliang: 0, jiuding: 0 };
 
   private enemies: EnemyEnt[] = [];
+  private jars: JarEnt[] = [];
+  private pickups: PickupEnt[] = [];
   private projs: ProjEnt[] = [];
   private gems: GemEnt[] = [];
   private telegraphs: TelegraphEnt[] = [];
@@ -170,7 +205,8 @@ class CixianIdiomGame {
     this.bindUI();
     this.renderTitle();
     await this.loadModels();
-    this.placeCixianGulou();
+    this.city = buildCixianCityDiorama(this.models);
+    this.scene.add(this.city.group);
     this.setupHeroVisual(this.save.heroIdx);
 
     this.lastTs = performance.now();
@@ -181,41 +217,41 @@ class CixianIdiomGame {
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.14;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xc8e4dc);
+    this.scene.background = new THREE.Color(0xdbe8e2);
 
-    this.camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 120);
+    this.camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.5, 130);
     this.camera.position.set(0, 14.5, 11.2);
     this.camera.lookAt(0, 0.8, 0);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0xb8d4c8, 1.38);
-    const sun = new THREE.DirectionalLight(0xfff9ec, 2.05);
-    sun.position.set(12, 24, 14);
+    const hemi = new THREE.HemisphereLight(0xfff6e5, 0x8fa892, 1.32);
+    const sun = new THREE.DirectionalLight(0xfff1d6, 2.15);
+    sun.position.set(16, 28, 16);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1024, 1024);
-    const rim = new THREE.DirectionalLight(0x88e6ff, 0.85);
-    rim.position.set(-14, 12, -10);
+    const rim = new THREE.DirectionalLight(0x88dcff, 0.78);
+    rim.position.set(-16, 14, -12);
     this.scene.add(hemi, sun, rim, this.worldRoot, this.fxRoot);
 
-    this.groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), this.groundMat);
+    this.groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), this.groundMat);
     this.groundMesh.rotation.x = -Math.PI * 0.5;
     this.groundMesh.receiveShadow = true;
     this.scene.add(this.groundMesh);
 
     this.heroShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(1.0, 24),
-      new THREE.MeshBasicMaterial({ color: 0x1e3038, transparent: true, opacity: 0.24, depthWrite: false })
+      new THREE.CircleGeometry(1.05, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1e2620, transparent: true, opacity: 0.28, depthWrite: false })
     );
     this.heroShadow.rotation.x = -Math.PI * 0.5;
     this.heroShadow.position.y = 0.03;
 
     this.heroRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.08, 0.065, 8, 36),
-      new THREE.MeshBasicMaterial({ color: 0xff5e3a, transparent: true, opacity: 0.9 })
+      new THREE.TorusGeometry(1.12, 0.07, 8, 36),
+      new THREE.MeshBasicMaterial({ color: 0xff5e3a, transparent: true, opacity: 0.92 })
     );
     this.heroRing.rotation.x = Math.PI * 0.5;
     this.heroRing.position.y = 0.06;
@@ -271,15 +307,6 @@ class CixianIdiomGame {
         }
       })
     );
-  }
-
-  private placeCixianGulou() {
-    const src = this.models['cixian/landmark_gulou'];
-    if (!src) return;
-    const gulou = SkeletonUtils.clone(src);
-    gulou.scale.setScalar(8.5);
-    gulou.position.set(GULOU_POS.x, 0, GULOU_POS.z);
-    this.scene.add(gulou);
   }
 
   private setupHeroVisual(heroIdx: number) {
@@ -441,14 +468,61 @@ class CixianIdiomGame {
 
   private clearWorld() {
     this.enemies.forEach((e) => this.worldRoot.remove(e.node));
+    this.jars.forEach((j) => this.worldRoot.remove(j.node));
+    this.pickups.forEach((p) => this.worldRoot.remove(p.mesh));
     this.projs.forEach((p) => this.worldRoot.remove(p.node));
     this.gems.forEach((g) => this.worldRoot.remove(g.mesh));
     this.telegraphs.forEach((t) => { this.fxRoot.remove(t.ring); this.fxRoot.remove(t.fill); });
     this.fxList.forEach((f) => this.fxRoot.remove(f.node));
     this.dmgPops.forEach((d) => d.el.remove());
     this.orbitBiyus.forEach((b) => this.orbitRoot.remove(b));
-    this.enemies = []; this.projs = []; this.gems = []; this.telegraphs = [];
-    this.fxList = []; this.dmgPops = []; this.orbitBiyus = [];
+    this.enemies = []; this.jars = []; this.pickups = []; this.projs = []; this.gems = [];
+    this.telegraphs = []; this.fxList = []; this.dmgPops = []; this.orbitBiyus = [];
+  }
+
+  private spawnTreasureJars() {
+    const spots: [number, number][] = [
+      [-9, -2], [9, -2], [-9, 10], [9, 10],
+      [-18, 2], [18, 2], [0, 18], [0, -26],
+    ];
+    for (const [x, z] of spots) {
+      const node = new THREE.Group();
+      if (this.models['cixian/prop_meiping']) {
+        const m = SkeletonUtils.clone(this.models['cixian/prop_meiping']);
+        m.scale.setScalar(1.85);
+        node.add(m);
+      } else {
+        node.add(new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.35, 1.3, 12), new THREE.MeshStandardMaterial({ color: 0xf5f0e6 })));
+      }
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(0.75, 0.05, 8, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffd233, transparent: true, opacity: 0.78 })
+      );
+      halo.rotation.x = Math.PI * 0.5;
+      halo.position.y = 0.08;
+      node.add(halo);
+      node.position.set(x, 0, z);
+      this.worldRoot.add(node);
+      this.jars.push({ node, x, z, hp: 18 });
+    }
+  }
+
+  private spawnPickup(x: number, z: number, kind: 'heal' | 'magnet') {
+    const g = new THREE.Group();
+    const col = kind === 'heal' ? 0x20e070 : 0x38c8ff;
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.45, 0),
+      new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.55, clearcoat: 1.0 })
+    );
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.68, 0.06, 8, 24),
+      new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.85 })
+    );
+    ring.rotation.x = Math.PI * 0.5;
+    g.add(core, ring);
+    g.position.set(x, 0.6, z);
+    this.worldRoot.add(g);
+    this.pickups.push({ mesh: g, x, z, kind });
   }
 
   private startRun() {
@@ -469,6 +543,8 @@ class CixianIdiomGame {
     this.xpNext = 18;
     this.runTime = 0;
     this.kills = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
     this.runCoins = 0;
     this.nextBossTime = 55;
     this.spawnAccum = 0;
@@ -477,6 +553,7 @@ class CixianIdiomGame {
     this.pLv = {};
     this.wCd = { lanling: 0.15, biyu: 0, qishe: 0.35, weiwei: 0.35, huangliang: 0.45, jiuding: 0.5 };
     this.syncOrbitBiyus();
+    this.spawnTreasureJars();
 
     this.phase = 'play';
     document.getElementById('title-overlay')!.classList.add('hidden');
@@ -488,10 +565,10 @@ class CixianIdiomGame {
     document.getElementById('btn-dash')!.classList.remove('hidden');
     document.getElementById('ctrl-tip')!.classList.remove('hidden');
     this.updateHUD();
-    this.showBanner(`${h.name} · ${h.title}！入阵破敌！`, 1500);
+    this.showBanner(`${h.name} · ${h.title}！击碎磁州梅瓶可爆补给！`, 1800);
 
     for (let i = 0; i < 10; i++) {
-      this.spawnEnemy(false, 9.2 + Math.random() * 3.8);
+      this.spawnEnemy(false, 9.5 + Math.random() * 4.0);
     }
   }
 
@@ -501,6 +578,7 @@ class CixianIdiomGame {
     document.getElementById('xp-bar-wrap')!.classList.add('hidden');
     document.getElementById('hud-top')!.classList.add('hidden');
     document.getElementById('boss-wrap')!.classList.add('hidden');
+    document.getElementById('combo-badge')!.classList.add('hidden');
     document.getElementById('btn-dash')!.classList.add('hidden');
     document.getElementById('ctrl-tip')!.classList.add('hidden');
     document.getElementById('lvl-overlay')!.classList.add('hidden');
@@ -529,85 +607,100 @@ class CixianIdiomGame {
     this.dashCd = 1.55 / (1 + (this.pLv.maosui || 0) * 0.1);
     this.invuln = 0.36;
     this.audio.playDash();
-    this.spawnRing(new THREE.Vector3(this.px, 0.2, this.pz), HEROES[this.save.heroIdx].aura, 3.0, 0.3);
-    this.spawnSparks(new THREE.Vector3(this.px, 0.7, this.pz), 0xffffff, 12);
+    this.spawnRing(new THREE.Vector3(this.px, 0.2, this.pz), HEROES[this.save.heroIdx].aura, 3.2, 0.3);
+    this.spawnSparks(new THREE.Vector3(this.px, 0.7, this.pz), 0xffe066, 14);
   }
 
   private mightMult(): number { return 1 + this.save.upMight * 0.12 + (this.pLv.fujing || 0) * 0.2; }
   private hasteMult(): number { return 1 + (this.pLv.maosui || 0) * 0.12; }
   private areaMult(): number { return 1 + (this.pLv.xuebu || 0) * 0.2; }
-  private critChance(): number { return 0.14 + (this.pLv.hufu || 0) * 0.12; }
+  private critChance(): number { return 0.15 + (this.pLv.hufu || 0) * 0.12; }
 
-  // ==================== Cixian Mythical Beasts + Boss ====================
+  // ==================== 100% Authentic MOTE 3D Cixian Enemies ====================
   private spawnEnemy(isBoss = false, customDist?: number) {
     const ang = Math.random() * Math.PI * 2;
-    const dist = customDist ?? (isBoss ? 12 : 11.5 + Math.random() * 4.0);
-    const ex = this.px + Math.cos(ang) * dist;
-    const ez = this.pz + Math.sin(ang) * dist;
+    const dist = customDist ?? (isBoss ? 12.5 : 11.5 + Math.random() * 4.5);
+    const ex = Math.max(-35, Math.min(35, this.px + Math.cos(ang) * dist));
+    const ez = Math.max(-35, Math.min(35, this.pz + Math.sin(ang) * dist));
 
     const mins = this.runTime / 60;
     const scaleHp = 1 + mins * 0.95 + mins * mins * 0.28;
 
-    let node: THREE.Group;
-    let hp = Math.round(16 * scaleHp);
-    let speed = 3.25 + Math.min(2.2, mins * 0.3);
-    let radius = 0.85;
+    let node = new THREE.Group();
+    let hp = Math.round(18 * scaleHp);
+    let speed = 3.35 + Math.min(2.2, mins * 0.3);
+    let radius = 0.9;
     let dmg = 10;
 
     if (isBoss) {
       const bossSrc = this.models['cixian/boss_zhenmushou'];
       if (bossSrc) {
-        node = new THREE.Group();
         const bm = SkeletonUtils.clone(bossSrc);
-        bm.scale.setScalar(3.6);
+        bm.scale.setScalar(3.7);
         node.add(bm);
       } else {
         node = createToyBoss();
       }
-      hp = Math.round(520 * scaleHp);
+      hp = Math.round(540 * scaleHp);
       speed = 2.7;
-      radius = 1.95;
+      radius = 2.0;
       dmg = 24;
       this.audio.playBossHorn();
       this.showBanner('♛ 湾漳大墓 · 北齐镇墓兽降临！快躲红圈！', 2400);
     } else {
       const r = Math.random();
-      if (r < 0.32 && this.models['cixian/mob_lion']) {
-        node = new THREE.Group();
+      if (r < 0.38 && this.models['cixian/mob_chariot']) {
+        const m = SkeletonUtils.clone(this.models['cixian/mob_chariot']);
+        m.scale.setScalar(1.85);
+        node.add(m);
+        hp = Math.round(20 * scaleHp);
+        speed = 3.95 + Math.min(1.6, mins * 0.25);
+        radius = 0.92;
+      } else if (r < 0.72 && this.models['cixian/mob_lion']) {
         const m = SkeletonUtils.clone(this.models['cixian/mob_lion']);
         m.scale.setScalar(1.75);
         node.add(m);
-        hp = Math.round(24 * scaleHp);
-        speed = 3.65;
-        radius = 0.9;
-      } else if (r < 0.54 && this.models['cixian/mob_qilin']) {
-        node = new THREE.Group();
+        hp = Math.round(26 * scaleHp);
+        speed = 3.25;
+        radius = 0.92;
+      } else if (this.models['cixian/mob_qilin']) {
         const m = SkeletonUtils.clone(this.models['cixian/mob_qilin']);
-        m.scale.setScalar(1.85);
+        m.scale.setScalar(1.9);
         node.add(m);
-        hp = Math.round(38 * scaleHp);
-        speed = 2.6;
-        radius = 1.0;
+        hp = Math.round(42 * scaleHp);
+        speed = 2.65;
+        radius = 1.02;
         dmg = 14;
       } else {
-        const col = SLIME_COLORS[Math.floor(Math.random() * SLIME_COLORS.length)];
-        node = createToySlime(col);
+        node = createToySlime(0xff7b42);
       }
     }
 
     const sh = new THREE.Mesh(
       new THREE.CircleGeometry(radius * 0.95, 16),
-      new THREE.MeshBasicMaterial({ color: 0x1e3038, transparent: true, opacity: 0.22, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: 0x1e2620, transparent: true, opacity: 0.24, depthWrite: false })
     );
     sh.rotation.x = -Math.PI * 0.5;
     sh.position.y = 0.02;
     node.add(sh);
 
+    // Floating enemy mini HP bar (visible once damaged)
+    let hpBar: THREE.Mesh | undefined;
+    if (!isBoss) {
+      hpBar = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.1, 0.14),
+        new THREE.MeshBasicMaterial({ color: 0xff3b47, side: THREE.DoubleSide })
+      );
+      hpBar.position.set(0, 2.35, 0);
+      hpBar.visible = false;
+      node.add(hpBar);
+    }
+
     node.position.set(ex, 0.02, ez);
     this.worldRoot.add(node);
 
     this.enemies.push({
-      node, x: ex, z: ez, hp, maxHp: hp, speed, radius, dmg, isBoss,
+      node, hpBar, x: ex, z: ez, hp, maxHp: hp, speed, radius, dmg, isBoss,
       frozen: 0, flash: 0, slamCd: 3.4, hopPhase: Math.random() * Math.PI * 2,
     });
   }
@@ -619,20 +712,26 @@ class CixianIdiomGame {
     const dmg = Math.max(1, Math.round(rawDmg * this.mightMult() * (crit ? 2 : 1)));
     e.hp -= dmg;
     e.flash = 0.14;
+    if (e.hpBar && e.hp > 0) {
+      e.hpBar.visible = true;
+      e.hpBar.scale.x = Math.max(0.05, e.hp / e.maxHp);
+    }
     if (!e.isBoss) {
-      e.x += knockX * 0.3;
-      e.z += knockZ * 0.3;
+      e.x += knockX * 0.32;
+      e.z += knockZ * 0.32;
     }
 
-    this.spawnDmgPop(new THREE.Vector3(e.x, e.isBoss ? 3.2 : 1.65, e.z), crit ? `${dmg}!` : String(dmg), crit);
+    this.spawnDmgPop(new THREE.Vector3(e.x, e.isBoss ? 3.2 : 1.75, e.z), crit ? `${dmg}!` : String(dmg), crit);
     this.audio.playHit(crit);
 
     if (e.hp <= 0) {
       this.enemies.splice(idx, 1);
       this.worldRoot.remove(e.node);
       this.kills++;
-      this.spawnSparks(new THREE.Vector3(e.x, 0.75, e.z), e.isBoss ? 0xffd233 : 0xff7b42, e.isBoss ? 28 : 10);
-      this.spawnRing(new THREE.Vector3(e.x, 0.18, e.z), e.isBoss ? 0xffd233 : 0x26d8ff, e.isBoss ? 5.2 : 1.9, e.isBoss ? 0.48 : 0.26);
+      this.combo++;
+      this.comboTimer = 3.2;
+      this.spawnSparks(new THREE.Vector3(e.x, 0.8, e.z), e.isBoss ? 0xffd233 : 0xff7b42, e.isBoss ? 28 : 11);
+      this.spawnRing(new THREE.Vector3(e.x, 0.18, e.z), e.isBoss ? 0xffd233 : 0xffb838, e.isBoss ? 5.4 : 2.1, e.isBoss ? 0.48 : 0.28);
 
       if (e.isBoss) {
         this.shake = 0.9;
@@ -643,16 +742,16 @@ class CixianIdiomGame {
         this.openLevelUp(true);
       } else {
         this.spawnGem(e.x, e.z, e.maxHp > 35 ? 10 : 5, false);
-        if (Math.random() < 0.1) this.spawnGem(e.x + 0.4, e.z, 0, true);
+        if (Math.random() < 0.12) this.spawnGem(e.x + 0.4, e.z, 0, true);
       }
     }
   }
 
   private spawnGem(x: number, z: number, xp: number, isCoin: boolean) {
     const col = isCoin ? 0xffcc29 : xp >= 10 ? 0xd94cff : 0x20e0b0;
-    const mat = new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.35, roughness: 0.18, clearcoat: 1.0 });
+    const mat = new THREE.MeshPhysicalMaterial({ color: col, emissive: col, emissiveIntensity: 0.4, roughness: 0.18, clearcoat: 1.0 });
     const mesh = new THREE.Mesh(this.gemGeo, mat);
-    mesh.position.set(x, 0.44, z);
+    mesh.position.set(x, 0.46, z);
     this.worldRoot.add(mesh);
     this.gems.push({ mesh, x, z, xp, isCoin, magnet: false });
   }
@@ -677,7 +776,7 @@ class CixianIdiomGame {
     const node = new THREE.Group();
     if (src) {
       const m = SkeletonUtils.clone(src);
-      m.scale.setScalar(evo ? 3.2 : 2.3);
+      m.scale.setScalar(evo ? 3.3 : 2.4);
       node.add(m);
     } else {
       const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 0.9, 1.4, 12), new THREE.MeshStandardMaterial({ color: 0xf5b728, metalness: 0.7 }));
@@ -706,35 +805,34 @@ class CixianIdiomGame {
     const haste = this.hasteMult();
     const area = this.areaMult();
 
-    // 1. 兰陵入阵 -> 超武【破阵入阵曲】
+    // 1. 兰陵入阵 -> Glowing Crescent Slash Waves!
     const bLv = this.wLv.lanling || 0;
     if (bLv > 0) {
       this.wCd.lanling -= dt * haste;
-      if (this.wCd.lanling <= 0 && this.enemies.length > 0) {
+      if (this.wCd.lanling <= 0 && (this.enemies.length > 0 || this.jars.length > 0)) {
         const evo = bLv >= 6;
-        this.wCd.lanling = evo ? 0.34 : Math.max(0.45, 0.92 - bLv * 0.09);
+        this.wCd.lanling = evo ? 0.32 : Math.max(0.42, 0.88 - bLv * 0.09);
         const nearest = this.nearestEnemy();
-        if (nearest) {
-          const baseAng = Math.atan2(nearest.z - this.pz, nearest.x - this.px);
-          const count = evo ? 5 : Math.min(4, Math.ceil(bLv / 2) + (bLv >= 4 ? 1 : 0));
-          for (let i = 0; i < count; i++) {
-            const a = baseAng + (i - (count - 1) * 0.5) * 0.2;
-            const m = createBoomerangMesh(evo);
-            m.position.set(this.px, 0.85, this.pz);
-            this.worldRoot.add(m);
-            this.projs.push({
-              node: m, x: this.px, z: this.pz,
-              vx: Math.cos(a) * (evo ? 24 : 18), vz: Math.sin(a) * (evo ? 24 : 18),
-              dmg: evo ? 34 : 14 + bLv * 5,
-              pierce: evo ? 99 : 1 + Math.floor(bLv / 2),
-              life: 1.45, kind: 'lanling', hitSet: new Set(),
-            });
-          }
+        const baseAng = nearest ? Math.atan2(nearest.z - this.pz, nearest.x - this.px) : this.faceAng - Math.PI * 0.5;
+        const count = evo ? 5 : Math.min(4, Math.ceil(bLv / 2) + (bLv >= 4 ? 1 : 0));
+        for (let i = 0; i < count; i++) {
+          const a = baseAng + (i - (count - 1) * 0.5) * 0.22;
+          const m = createCrescentSlashMesh(evo);
+          m.position.set(this.px, 0.9, this.pz);
+          m.rotation.y = -a;
+          this.worldRoot.add(m);
+          this.projs.push({
+            node: m, x: this.px, z: this.pz,
+            vx: Math.cos(a) * (evo ? 24 : 18.5), vz: Math.sin(a) * (evo ? 24 : 18.5),
+            dmg: evo ? 36 : 15 + bLv * 5,
+            pierce: evo ? 99 : 2 + Math.floor(bLv / 2),
+            life: 1.4, kind: 'lanling', hitSet: new Set(),
+          });
         }
       }
     }
 
-    // 2. 完璧归赵 -> 超武【玉璧镇山河】
+    // 2. 完璧归赵 -> Orbiting Jade Rings
     const dLv = this.wLv.biyu || 0;
     if (dLv > 0 && this.orbitBiyus.length > 0) {
       const evo = dLv >= 6;
@@ -750,27 +848,27 @@ class CixianIdiomGame {
         this.wCd.biyu = evo ? 0.16 : 0.28;
         for (const e of [...this.enemies]) {
           const d = Math.hypot(e.x - this.px, e.z - this.pz);
-          if (Math.abs(d - rad) < 1.15 + e.radius) {
+          if (Math.abs(d - rad) < 1.2 + e.radius) {
             this.damageEnemy(e, evo ? 26 : 11 + dLv * 4, (e.x - this.px) / Math.max(0.1, d), (e.z - this.pz) / Math.max(0.1, d), false);
           }
         }
       }
     }
 
-    // 3. 胡服骑射 -> 超武【万箭破长空】
+    // 3. 胡服骑射 -> Golden Sky Arrows
     const tLv = this.wLv.qishe || 0;
     if (tLv > 0) {
       this.wCd.qishe -= dt * haste;
       if (this.wCd.qishe <= 0 && this.enemies.length > 0) {
         const evo = tLv >= 6;
-        this.wCd.qishe = evo ? 0.95 : Math.max(1.2, 2.15 - tLv * 0.18);
+        this.wCd.qishe = evo ? 0.95 : Math.max(1.2, 2.1 - tLv * 0.18);
         const strikes = evo ? 6 : 1 + Math.ceil(tLv * 0.7);
         this.audio.playThunder();
         for (let i = 0; i < strikes && this.enemies.length > 0; i++) {
           const t = this.enemies[Math.floor(Math.random() * this.enemies.length)];
           this.spawnBeam(new THREE.Vector3(t.x, 14, t.z), new THREE.Vector3(t.x, 0.2, t.z), 0xff9f2e, evo ? 0.28 : 0.18, 0.34);
-          this.spawnRing(new THREE.Vector3(t.x, 0.2, t.z), 0xff9f2e, (evo ? 3.4 : 2.2) * area, 0.36);
-          const aoeR = (evo ? 3.2 : 2.0) * area;
+          this.spawnRing(new THREE.Vector3(t.x, 0.2, t.z), 0xff9f2e, (evo ? 3.5 : 2.3) * area, 0.36);
+          const aoeR = (evo ? 3.2 : 2.1) * area;
           for (const e of [...this.enemies]) {
             if (Math.hypot(e.x - t.x, e.z - t.z) <= aoeR + e.radius) {
               this.damageEnemy(e, evo ? 42 : 20 + tLv * 7, 0, 0, evo);
@@ -780,26 +878,26 @@ class CixianIdiomGame {
       }
     }
 
-    // 4. 围魏救赵 -> 超武【奇谋焚天阵】
+    // 4. 围魏救赵 -> Exploding Fire Orbs
     const boLv = this.wLv.weiwei || 0;
     if (boLv > 0) {
       this.wCd.weiwei -= dt * haste;
       if (this.wCd.weiwei <= 0 && this.enemies.length > 0) {
         const evo = boLv >= 6;
-        this.wCd.weiwei = evo ? 0.85 : Math.max(1.1, 1.9 - boLv * 0.15);
+        this.wCd.weiwei = evo ? 0.85 : Math.max(1.1, 1.85 - boLv * 0.15);
         const cnt = evo ? 3 : 1 + (boLv >= 3 ? 1 : 0);
         for (let i = 0; i < cnt; i++) {
           const t = this.enemies[Math.floor(Math.random() * this.enemies.length)];
           const a = Math.atan2(t.z - this.pz, t.x - this.px);
           const orb = new THREE.Mesh(
-            new THREE.SphereGeometry(evo ? 0.56 : 0.4, 14, 14),
-            new THREE.MeshPhysicalMaterial({ color: evo ? 0xffd233 : 0xff4769, emissive: 0xff3b5c, emissiveIntensity: 0.4, clearcoat: 1.0 })
+            new THREE.SphereGeometry(evo ? 0.56 : 0.42, 14, 14),
+            new THREE.MeshPhysicalMaterial({ color: evo ? 0xffd233 : 0xff4769, emissive: 0xff3b5c, emissiveIntensity: 0.45, clearcoat: 1.0 })
           );
           orb.position.set(this.px, 0.85, this.pz);
           this.worldRoot.add(orb);
           this.projs.push({
             node: orb, x: this.px, z: this.pz,
-            vx: Math.cos(a) * 12.5, vz: Math.sin(a) * 12.5,
+            vx: Math.cos(a) * 13, vz: Math.sin(a) * 13,
             dmg: evo ? 52 : 22 + boLv * 8,
             pierce: 1, life: 1.5, kind: 'weiwei', hitSet: new Set(),
           });
@@ -807,13 +905,13 @@ class CixianIdiomGame {
       }
     }
 
-    // 5. 黄粱一梦 -> 超武【梦回磁州域】
+    // 5. 黄粱一梦 -> Frost Dream Nova
     const frLv = this.wLv.huangliang || 0;
     if (frLv > 0) {
       this.wCd.huangliang -= dt * haste;
       if (this.wCd.huangliang <= 0) {
         const evo = frLv >= 6;
-        this.wCd.huangliang = evo ? 1.45 : Math.max(1.9, 3.0 - frLv * 0.22);
+        this.wCd.huangliang = evo ? 1.45 : Math.max(1.9, 2.95 - frLv * 0.22);
         const rad = (evo ? 7.2 : 4.2 + frLv * 0.5) * area;
         this.spawnRing(new THREE.Vector3(this.px, 0.2, this.pz), 0x38d0ff, rad, 0.45);
         for (const e of [...this.enemies]) {
@@ -825,13 +923,13 @@ class CixianIdiomGame {
       }
     }
 
-    // 6. 一言九鼎 -> 超武【九鼎镇乾坤】 (真实 3D 战国九龙大圆鼎从天而降!)
+    // 6. 一言九鼎 -> Descending 3D Nine-Dragon Bronze Ding
     const pLv = this.wLv.jiuding || 0;
     if (pLv > 0) {
       this.wCd.jiuding -= dt * haste;
       if (this.wCd.jiuding <= 0 && this.enemies.length > 0) {
         const evo = pLv >= 6;
-        this.wCd.jiuding = evo ? 1.45 : Math.max(1.9, 2.95 - pLv * 0.2);
+        this.wCd.jiuding = evo ? 1.45 : Math.max(1.9, 2.9 - pLv * 0.2);
         const hits = evo ? 2 : 1;
         for (let h = 0; h < hits; h++) {
           const t = this.enemies[Math.floor(Math.random() * this.enemies.length)];
@@ -1065,6 +1163,14 @@ class CixianIdiomGame {
     document.getElementById('lbl-timer')!.textContent = this.fmtTime(this.runTime);
     document.getElementById('lbl-kills')!.textContent = `★ ${this.kills} 破敌 · 🪙 ${this.runCoins} 磁币`;
 
+    const cb = document.getElementById('combo-badge')!;
+    if (this.combo >= 3 && this.phase === 'play') {
+      cb.classList.remove('hidden');
+      document.getElementById('combo-num')!.textContent = String(this.combo);
+    } else {
+      cb.classList.add('hidden');
+    }
+
     const strip = document.getElementById('build-strip')!;
     strip.innerHTML = '';
     for (const [k, lv] of Object.entries(this.wLv)) {
@@ -1086,24 +1192,42 @@ class CixianIdiomGame {
     }
   }
 
+  private stepCityAtmosphere(dt: number) {
+    if (!this.city) return;
+    for (const p of this.city.petals) {
+      p.mesh.position.x += (p.vx + Math.sin(this.elapsed * 2 + p.phase) * 0.4) * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.mesh.rotation.x += dt * 1.6;
+      p.mesh.rotation.y += dt * 2.1;
+      if (p.mesh.position.y < 0.2) {
+        p.mesh.position.set(this.px + (Math.random() - 0.5) * 34, 7.5 + Math.random() * 3, this.pz + (Math.random() - 0.5) * 34);
+      }
+    }
+    const pulse = 0.2 + Math.sin(this.elapsed * 3.2) * 0.06;
+    for (const gl of this.city.lanternGlows) {
+      (gl.material as THREE.MeshBasicMaterial).opacity = pulse;
+    }
+  }
+
   // ==================== Main Loop ====================
   private loop(ts: number) {
     const dt = Math.min((ts - this.lastTs) / 1000, 0.033);
     this.lastTs = ts;
     this.elapsed += dt;
     this.groundMat.uniforms.uTime.value = this.elapsed;
+    this.stepCityAtmosphere(dt);
 
     if (this.phase === 'play') {
       this.stepPlay(dt);
     } else if (this.phase === 'title') {
       this.heroGroup.position.set(0, 0, 0);
-      this.heroModelWrap.rotation.set(0, Math.sin(this.elapsed * 0.85) * 0.42, 0);
+      this.heroModelWrap.rotation.set(0, Math.sin(this.elapsed * 0.85) * 0.38, 0);
       const breathe = 1 + Math.sin(this.elapsed * 3.6) * 0.035;
       this.heroModelWrap.scale.set(1 / Math.sqrt(breathe), breathe, 1 / Math.sqrt(breathe));
       this.heroModelWrap.position.y = Math.max(0, Math.sin(this.elapsed * 3.6)) * 0.08;
-      // Frame the hero in front of the majestic Cixian Drum Tower!
-      this.camera.position.set(Math.sin(this.elapsed * 0.25) * 2.2, 2.75, 5.4);
-      this.camera.lookAt(0, 1.15, -1.2);
+      this.camera.position.set(Math.sin(this.elapsed * 0.22) * 2.4, 3.0, 6.2);
+      this.camera.lookAt(0, 1.35, -2.0);
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -1115,6 +1239,10 @@ class CixianIdiomGame {
     this.runTime += dt;
     if (this.invuln > 0) this.invuln = Math.max(0, this.invuln - dt);
     if (this.dashCd > 0) this.dashCd = Math.max(0, this.dashCd - dt);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
     document.getElementById('dash-cd')!.style.height = `${Math.min(100, (this.dashCd / 1.55) * 100)}%`;
 
     let mx = this.joyVec.x;
@@ -1141,13 +1269,20 @@ class CixianIdiomGame {
       this.pz += mz * baseSpd * dt;
     }
 
-    // Soft collision around Cixian Drum Tower so player runs around it smoothly
-    const gdx = this.px - GULOU_POS.x;
-    const gdz = this.pz - GULOU_POS.z;
-    const gd = Math.hypot(gdx, gdz);
-    if (gd < GULOU_POS.radius && gd > 0.01) {
-      this.px = GULOU_POS.x + (gdx / gd) * GULOU_POS.radius;
-      this.pz = GULOU_POS.z + (gdz / gd) * GULOU_POS.radius;
+    // Keep player inside Cixian Ancient City walls (±36m) + push smoothly around Drum Tower/Pillars/Trees
+    this.px = Math.max(-36, Math.min(36, this.px));
+    this.pz = Math.max(-36, Math.min(36, this.pz));
+    if (this.city) {
+      for (const ob of this.city.obstacles) {
+        const dx = this.px - ob.x;
+        const dz = this.pz - ob.z;
+        const d = Math.hypot(dx, dz);
+        const minR = ob.r + 0.65;
+        if (d < minR && d > 0.01) {
+          this.px = ob.x + (dx / d) * minR;
+          this.pz = ob.z + (dz / d) * minR;
+        }
+      }
     }
 
     this.heroGroup.position.set(this.px, 0, this.pz);
@@ -1168,7 +1303,7 @@ class CixianIdiomGame {
       this.stepDustCd -= dt;
       if (this.stepDustCd <= 0) {
         this.stepDustCd = 0.18;
-        this.spawnSparks(new THREE.Vector3(this.px, 0.15, this.pz), 0xffffff, 2);
+        this.spawnSparks(new THREE.Vector3(this.px, 0.15, this.pz), 0xfff0d4, 2);
       }
     } else {
       const br = 1 + Math.sin(this.elapsed * 4) * 0.04;
@@ -1179,7 +1314,6 @@ class CixianIdiomGame {
     }
     this.heroRing.rotation.z = this.elapsed * 1.8;
 
-    this.groundMesh.position.set(this.px, 0, this.pz);
     this.groundMat.uniforms.uCenter.value.set(this.px, this.pz);
     let shakeX = 0, shakeZ = 0;
     if (this.shake > 0) {
@@ -1188,7 +1322,7 @@ class CixianIdiomGame {
       shakeX = (Math.random() * 2 - 1) * m;
       shakeZ = (Math.random() * 2 - 1) * m;
     }
-    this.camera.position.set(this.px + shakeX, 13.6, this.pz + 10.6 + shakeZ);
+    this.camera.position.set(this.px + shakeX, 13.8, this.pz + 11.2 + shakeZ);
     this.camera.lookAt(this.px, 0.85, this.pz);
 
     const spawnRate = Math.min(5.6, 2.35 + this.runTime * 0.042);
@@ -1204,25 +1338,43 @@ class CixianIdiomGame {
 
     this.stepWeapons(dt);
 
+    // Projectiles vs Enemies + Smashable Cizhou Porcelain Jars
     for (let i = this.projs.length - 1; i >= 0; i--) {
       const p = this.projs[i];
       p.life -= dt;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      p.node.position.set(p.x, 0.85, p.z);
-      if (p.kind === 'lanling') p.node.rotation.y += dt * 16;
+      p.node.position.set(p.x, 0.88, p.z);
       if (p.life <= 0) {
         this.worldRoot.remove(p.node);
         this.projs.splice(i, 1);
         continue;
       }
+
+      // Check Smashable Porcelain Jars!
+      for (let j = this.jars.length - 1; j >= 0; j--) {
+        const jar = this.jars[j];
+        if (Math.hypot(jar.x - p.x, jar.z - p.z) < 1.15) {
+          jar.hp -= p.dmg;
+          this.spawnSparks(new THREE.Vector3(jar.x, 0.8, jar.z), 0xffffff, 8);
+          if (jar.hp <= 0) {
+            this.worldRoot.remove(jar.node);
+            this.jars.splice(j, 1);
+            this.audio.playLevelUp(false);
+            this.spawnRing(new THREE.Vector3(jar.x, 0.2, jar.z), 0xffd233, 2.6, 0.35);
+            this.spawnGem(jar.x, jar.z, 0, true);
+            this.spawnPickup(jar.x + 0.5, jar.z, Math.random() < 0.55 ? 'heal' : 'magnet');
+          }
+        }
+      }
+
       let dead = false;
       for (const e of [...this.enemies]) {
         if (p.hitSet.has(e)) continue;
-        if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 0.6) {
+        if (Math.hypot(e.x - p.x, e.z - p.z) < e.radius + 0.72) {
           p.hitSet.add(e);
           if (p.kind === 'weiwei') {
-            const rad = 3.3 * this.areaMult();
+            const rad = 3.4 * this.areaMult();
             this.spawnRing(new THREE.Vector3(p.x, 0.2, p.z), 0xff4769, rad, 0.4);
             this.spawnSparks(new THREE.Vector3(p.x, 0.6, p.z), 0xffcc29, 14);
             for (const other of [...this.enemies]) {
@@ -1246,6 +1398,26 @@ class CixianIdiomGame {
       }
     }
 
+    // Pickups (Heal Bun & Full-Map Magnet Scroll)
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.mesh.rotation.y += dt * 3;
+      pk.mesh.position.y = 0.6 + Math.sin(this.elapsed * 5 + i) * 0.14;
+      if (Math.hypot(pk.x - this.px, pk.z - this.pz) < 1.35) {
+        this.worldRoot.remove(pk.mesh);
+        this.pickups.splice(i, 1);
+        this.audio.playLevelUp(false);
+        if (pk.kind === 'heal') {
+          this.hp = Math.min(this.maxHp, this.hp + 45);
+          this.showBanner('🥟 磁州鲜肉包 · 气血 +45!', 1100);
+        } else {
+          this.gems.forEach((g) => { g.magnet = true; });
+          this.showBanner('📜 聚灵卷轴 · 全城经验一键狂吸!', 1300);
+        }
+      }
+    }
+
+    // Update Enemies
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       const dx = this.px - e.x;
@@ -1272,12 +1444,13 @@ class CixianIdiomGame {
       }
 
       const hop = Math.abs(Math.sin(this.elapsed * 7.5 + e.hopPhase));
-      e.node.position.set(e.x, 0.02 + hop * (e.isBoss ? 0.35 : 0.25), e.z);
+      e.node.position.set(e.x, 0.02 + hop * (e.isBoss ? 0.35 : 0.22), e.z);
       e.node.rotation.y = Math.atan2(dx, dz);
-      const hitBump = e.flash > 0 ? 1.18 : 1.0;
+      if (e.hpBar && e.hpBar.visible) e.hpBar.lookAt(this.camera.position);
+      const hitBump = e.flash > 0 ? 1.16 : 1.0;
       if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
-      const sy = (0.88 + hop * 0.24) * hitBump;
-      const sxz = (1 / Math.sqrt(0.88 + hop * 0.24)) * hitBump;
+      const sy = (0.9 + hop * 0.2) * hitBump;
+      const sxz = (1 / Math.sqrt(0.9 + hop * 0.2)) * hitBump;
       e.node.scale.set(sxz, sy, sxz);
 
       if (e.isBoss) {
@@ -1321,7 +1494,7 @@ class CixianIdiomGame {
       }
     }
 
-    const magR = 3.5 * (1 + (this.pLv.jiangxiang || 0) * 0.35);
+    const magR = 3.8 * (1 + (this.pLv.jiangxiang || 0) * 0.35);
     const xpMult = 1 + (this.pLv.jiangxiang || 0) * 0.15;
     for (let i = this.gems.length - 1; i >= 0; i--) {
       const g = this.gems[i];
@@ -1330,12 +1503,12 @@ class CixianIdiomGame {
       const d = Math.hypot(dx, dz);
       if (d < magR) g.magnet = true;
       if (g.magnet) {
-        g.x += (dx / Math.max(0.05, d)) * 17 * dt;
-        g.z += (dz / Math.max(0.05, d)) * 17 * dt;
+        g.x += (dx / Math.max(0.05, d)) * 18 * dt;
+        g.z += (dz / Math.max(0.05, d)) * 18 * dt;
       }
-      g.mesh.position.set(g.x, 0.44 + Math.sin(this.elapsed * 5 + i) * 0.12, g.z);
+      g.mesh.position.set(g.x, 0.46 + Math.sin(this.elapsed * 5 + i) * 0.12, g.z);
       g.mesh.rotation.y += dt * 3.2;
-      if (d < 0.9) {
+      if (d < 0.95) {
         this.worldRoot.remove(g.mesh);
         this.gems.splice(i, 1);
         this.audio.playGem();
