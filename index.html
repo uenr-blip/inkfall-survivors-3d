@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#dff2e8" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>萌爪特工队 · Paw Squad 3D</title>
+  <title>磁州成语无双 · 兰陵入阵 3D</title>
 </head>
 <body>
   <div id="app">
@@ -15,7 +15,7 @@
     <!-- Top XP Strip -->
     <div id="xp-bar-wrap" class="hidden">
       <div id="xp-fill"></div>
-      <div id="xp-lbl">Lv.1 · 经验 0/18</div>
+      <div id="xp-lbl">Lv.1 · 悟道 0/18</div>
     </div>
 
     <!-- In-Game HUD -->
@@ -23,38 +23,38 @@
       <div class="hud-left">
         <div class="hp-box">
           <div id="hp-fill"></div>
-          <span id="hp-lbl">120 / 120</span>
+          <span id="hp-lbl">125 / 125</span>
         </div>
         <div id="build-strip" class="build-strip"></div>
       </div>
 
       <div class="hud-center">
         <div id="lbl-timer" class="timer-txt">00:00</div>
-        <div id="lbl-kills" class="kills-txt">★ 0 击败 · 🪙 0 潮币</div>
+        <div id="lbl-kills" class="kills-txt">★ 0 破敌 · 🪙 0 磁币</div>
       </div>
 
       <div class="hud-right">
         <button id="btn-sound" class="icon-btn" title="音效开关">♪</button>
-        <button id="btn-home" class="icon-btn" title="返回大厅">⌂</button>
+        <button id="btn-home" class="icon-btn" title="返回鼓楼广场">⌂</button>
       </div>
     </div>
 
     <!-- Boss HP Bar -->
     <div id="boss-wrap" class="hidden">
       <div id="boss-fill"></div>
-      <div id="boss-lbl">♛ 巨型果冻魔王 100%</div>
+      <div id="boss-lbl">♛ 湾漳大墓 · 北齐镇墓兽</div>
     </div>
 
     <!-- Banner Notification -->
     <div id="banner" class="hidden"></div>
 
-    <!-- Mobile / Desktop Dash Button -->
+    <!-- Dash Button -->
     <button id="btn-dash" class="dash-btn hidden">
       <span>闪</span>
       <div id="dash-cd"></div>
     </button>
 
-    <div id="ctrl-tip" class="hidden">WASD / 方向键走位 · 空格翻滚闪避 · 触屏拖拽摇杆</div>
+    <div id="ctrl-tip" class="hidden">WASD / 方向键走位 · 空格突进闪避 · 触屏拖拽摇杆 · 围绕磁县鼓楼割草破阵</div>
 
     <!-- Floating Virtual Joystick -->
     <div id="joy-base" class="hidden"><div id="joy-knob"></div></div>
@@ -63,28 +63,41 @@
     <div id="title-overlay" class="overlay">
       <div class="title-panel">
         <div class="brand-header">
-          <div class="brand-pill">BLIND-BOX 3D ACTION ROGUELITE</div>
-          <h1 class="brand-title">萌爪特工队</h1>
+          <div class="brand-pill">MOTE 3D 造物工坊 × 磁县北朝 × 邯郸成语之都</div>
+          <h1 class="brand-title">磁州成语无双</h1>
         </div>
 
         <div class="lobby-bottom">
-          <div id="meta-pill" class="meta-pill">🪙 0 潮币 · 最佳存活 00:00 · 最高 0 击败</div>
+          <div class="top-meta-row">
+            <div id="meta-pill" class="meta-pill">🪙 0 磁币 · 最佳 00:00 · 最高 0 破敌</div>
+            <button id="btn-codex" class="codex-btn">📖 成语图鉴</button>
+          </div>
 
-          <div id="hero-grid" class="hero-grid"></div>
+          <div id="hero-grid" class="hero-grid six"></div>
           <div id="hero-desc" class="hero-desc"></div>
+          <div id="hero-story" class="hero-story"></div>
 
-          <!-- Permanent Toy Upgrades -->
+          <!-- Permanent Upgrades -->
           <div id="up-row" class="up-row"></div>
 
-          <button id="btn-start" class="cta-toy">出 击 割 草 !</button>
+          <button id="btn-start" class="cta-toy">入 阵 破 敌 !</button>
         </div>
       </div>
     </div>
 
-    <!-- Level-Up / Super-Weapon Evolution Modal -->
+    <!-- Idiom Codex Modal -->
+    <div id="codex-overlay" class="overlay hidden">
+      <div class="modal-card codex-card">
+        <div class="m-kicker">📖 磁州 · 邯郸成语典故图鉴</div>
+        <div id="codex-list" class="codex-list"></div>
+        <button id="btn-codex-close" class="cta-toy small" style="align-self:center">返回广场</button>
+      </div>
+    </div>
+
+    <!-- Level-Up / Idiom Super-Weapon Draft Modal -->
     <div id="lvl-overlay" class="overlay hidden">
       <div class="modal-card">
-        <div id="lvl-kicker" class="m-kicker">★ 等级提升 · 三选一强力装备 ★</div>
+        <div id="lvl-kicker" class="m-kicker">★ 悟道升级 · 择一成语绝学 ★</div>
         <div id="lvl-cards" class="choice-list"></div>
       </div>
     </div>
@@ -92,13 +105,13 @@
     <!-- Game Over Modal -->
     <div id="over-overlay" class="overlay hidden">
       <div class="modal-card center">
-        <div class="m-kicker">特工行动结束!</div>
+        <div class="m-kicker">此战功成名就!</div>
         <div id="over-time" class="over-big">00:00</div>
         <div id="over-sub" class="over-sub"></div>
         <div id="over-stones" class="over-stones"></div>
         <div class="over-btns">
-          <button id="btn-retry" class="cta-toy small">再来一局!</button>
-          <button id="btn-over-home" class="ghost-btn">返回基地</button>
+          <button id="btn-retry" class="cta-toy small">再战磁州!</button>
+          <button id="btn-over-home" class="ghost-btn">返回鼓楼</button>
         </div>
       </div>
     </div>
