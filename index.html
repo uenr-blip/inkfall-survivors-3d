@@ -3,29 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="theme-color" content="#050912" />
+  <meta name="theme-color" content="#dff2e8" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>墨渊割草 · Inkfall Survivors 3D</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Serif+SC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <title>萌爪特工队 · Paw Squad 3D</title>
 </head>
 <body>
   <div id="app">
     <canvas id="gl-canvas"></canvas>
-
-    <!-- Floating Damage Numbers Container -->
     <div id="dmg-layer"></div>
 
-    <!-- Top XP Bar -->
+    <!-- Top XP Strip -->
     <div id="xp-bar-wrap" class="hidden">
       <div id="xp-fill"></div>
-      <span id="xp-lbl">Lv.1 · 炼气</span>
+      <div id="xp-lbl">Lv.1 · 经验 0/18</div>
     </div>
 
-    <!-- Top HUD -->
-    <header id="hud-top" class="hidden">
+    <!-- In-Game HUD -->
+    <div id="hud-top" class="hidden">
       <div class="hud-left">
         <div class="hp-box">
           <div id="hp-fill"></div>
@@ -33,73 +27,83 @@
         </div>
         <div id="build-strip" class="build-strip"></div>
       </div>
+
       <div class="hud-center">
         <div id="lbl-timer" class="timer-txt">00:00</div>
-        <div id="lbl-kills" class="kills-txt">☠ 0 斩 · ✦ 0 灵石</div>
+        <div id="lbl-kills" class="kills-txt">★ 0 击败 · 🪙 0 潮币</div>
       </div>
+
       <div class="hud-right">
-        <button id="btn-sound" class="icon-btn" title="音效">律</button>
-        <button id="btn-home" class="icon-btn" title="返回">⌂</button>
+        <button id="btn-sound" class="icon-btn" title="音效开关">♪</button>
+        <button id="btn-home" class="icon-btn" title="返回大厅">⌂</button>
       </div>
-    </header>
+    </div>
 
     <!-- Boss HP Bar -->
     <div id="boss-wrap" class="hidden">
       <div id="boss-fill"></div>
-      <span id="boss-lbl">♛ 九幽妖尊</span>
+      <div id="boss-lbl">♛ 巨型果冻魔王 100%</div>
     </div>
 
-    <!-- Banner Callout -->
+    <!-- Banner Notification -->
     <div id="banner" class="hidden"></div>
 
-    <!-- Mobile Dash Button + Controls Hint -->
+    <!-- Mobile / Desktop Dash Button -->
     <button id="btn-dash" class="dash-btn hidden">
       <span>闪</span>
       <div id="dash-cd"></div>
     </button>
-    <div id="ctrl-tip" class="hidden">WASD / 方向键走位 · 空格冲刺闪避 · 触屏拖拽摇杆</div>
 
-    <!-- Floating Virtual Joystick Visual -->
+    <div id="ctrl-tip" class="hidden">WASD / 方向键走位 · 空格翻滚闪避 · 触屏拖拽摇杆</div>
+
+    <!-- Floating Virtual Joystick -->
     <div id="joy-base" class="hidden"><div id="joy-knob"></div></div>
 
-    <!-- Title / Hero Select Overlay -->
+    <!-- Title / Hero Showcase Overlay -->
     <div id="title-overlay" class="overlay">
       <div class="title-panel">
-        <img src="./ui/inkfall_logo.png" class="title-logo" alt="墨渊割草" />
-        <div id="meta-pill" class="meta-pill">✦ 0 灵石 · 最佳存活 00:00 · 最高 0 斩</div>
+        <div class="brand-header">
+          <div class="brand-pill">BLIND-BOX 3D ACTION ROGUELITE</div>
+          <h1 class="brand-title">萌爪特工队</h1>
+        </div>
 
-        <div class="hero-grid" id="hero-grid"></div>
-        <div id="hero-desc" class="hero-desc"></div>
+        <div class="lobby-bottom">
+          <div id="meta-pill" class="meta-pill">🪙 0 潮币 · 最佳存活 00:00 · 最高 0 击败</div>
 
-        <!-- Permanent Cultivation Upgrades -->
-        <div class="up-row" id="up-row"></div>
+          <div id="hero-grid" class="hero-grid"></div>
+          <div id="hero-desc" class="hero-desc"></div>
 
-        <button id="btn-start" class="cta-brush" style="background-image:url('./ui/inkfall_cta.png')">御 剑 割 草</button>
+          <!-- Permanent Toy Upgrades -->
+          <div id="up-row" class="up-row"></div>
+
+          <button id="btn-start" class="cta-toy">出 击 割 草 !</button>
+        </div>
       </div>
     </div>
 
-    <!-- Level-Up 3-Choice / Super-Weapon Evolution Modal -->
+    <!-- Level-Up / Super-Weapon Evolution Modal -->
     <div id="lvl-overlay" class="overlay hidden">
       <div class="modal-card">
-        <div id="lvl-kicker" class="m-kicker">修 为 突 破 · 择 一 仙 法</div>
+        <div id="lvl-kicker" class="m-kicker">★ 等级提升 · 三选一强力装备 ★</div>
         <div id="lvl-cards" class="choice-list"></div>
       </div>
     </div>
 
-    <!-- Game Over Summary Modal -->
+    <!-- Game Over Modal -->
     <div id="over-overlay" class="overlay hidden">
       <div class="modal-card center">
-        <div class="m-kicker" style="color:#ff7a66;">道 消 身 陨 · 战 绩 结 算</div>
+        <div class="m-kicker">特工行动结束!</div>
         <div id="over-time" class="over-big">00:00</div>
         <div id="over-sub" class="over-sub"></div>
         <div id="over-stones" class="over-stones"></div>
         <div class="over-btns">
-          <button id="btn-over-home" class="pill-btn">☯ 境界突破</button>
-          <button id="btn-retry" class="cta-brush small" style="background-image:url('./ui/inkfall_cta.png')">再 入 墨 渊</button>
+          <button id="btn-retry" class="cta-toy small">再来一局!</button>
+          <button id="btn-over-home" class="ghost-btn">返回基地</button>
         </div>
       </div>
     </div>
   </div>
+
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

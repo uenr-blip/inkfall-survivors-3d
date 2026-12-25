@@ -1,73 +1,79 @@
 import * as THREE from 'three';
 
-// Infinite world-space dark carved jade courtyard shader (zero box edges, zero fog washout!)
-export function createInkCourtyardMaterial(): THREE.ShaderMaterial {
+/**
+ * Bright, crisp Brawl-Stars / Pop-Mart Toy Plaza infinite world-space ground shader.
+ * Warm sunlit cream-ivory & pastel-mint rounded tiles, cheerful golden arena rings,
+ * zero milky fog, zero box edges — every 3D toy hero & slime POPS with high contrast!
+ */
+export function createToyPlazaMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
       uCenter: { value: new THREE.Vector2(0, 0) },
     },
-    vertexShader: `
-      varying vec3 vWorld;
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorld = wp.xyz;
+        vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
-    fragmentShader: `
+    fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec2 uCenter;
-      varying vec3 vWorld;
-
-      float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-      }
-      float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
-          f.y
-        );
-      }
+      varying vec3 vWorldPos;
 
       void main() {
-        vec2 wp = vWorld.xz;
+        vec2 p = vWorldPos.xz;
 
-        // Fine natural dark obsidian-jade mineral grain
-        float grain = noise(wp * 0.55) * 0.65 + noise(wp * 1.9) * 0.35;
-        vec3 base = mix(vec3(0.035, 0.062, 0.095), vec3(0.075, 0.135, 0.175), grain);
+        // 2.6m rounded toy-plaza flagstones with subtle alternating checkerboard warmth
+        vec2 cellId = floor(p / 2.6);
+        vec2 cellUv = fract(p / 2.6) - 0.5;
+        float checker = mod(cellId.x + cellId.y, 2.0);
 
-        // Large imperial courtyard stone tiles (3.2m grid)
-        vec2 tile = fract(wp / 3.2);
-        float grout = smoothstep(0.032, 0.0, min(min(tile.x, 1.0 - tile.x), min(tile.y, 1.0 - tile.y)));
-        base *= (1.0 - grout * 0.42);
+        // Rounded square SDF for crisp tactile plastic/stone tile bevels
+        vec2 q = abs(cellUv) - vec2(0.455);
+        float tileSdf = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.025;
+        float grout = smoothstep(-0.012, 0.015, tileSdf);
 
-        // Subtle antique gold inlay intersections
-        float corner = smoothstep(0.065, 0.0, length(min(tile, 1.0 - tile)));
-        base += vec3(0.75, 0.60, 0.28) * corner * 0.22;
+        // Bright sunlit warm sand-cream & soft mint-slate palette (super clean contrast!)
+        vec3 tileA = vec3(0.86, 0.89, 0.84); // sunlit soft sage-cream
+        vec3 tileB = vec3(0.81, 0.85, 0.81); // slightly deeper mint-stone
+        vec3 groutCol = vec3(0.68, 0.74, 0.72);
+        vec3 col = mix(tileA, tileB, checker);
 
-        // Repeating carved golden Bagua sanctuary circles every 18m across the infinite courtyard
-        vec2 cell = mod(wp + 9.0, 18.0) - 9.0;
-        float cr = length(cell);
-        float cAng = atan(cell.y, cell.x);
-        float ring1 = smoothstep(0.11, 0.02, abs(cr - 3.6));
-        float ring2 = smoothstep(0.08, 0.02, abs(cr - 4.4));
-        float ticks = smoothstep(0.76, 0.94, sin(cAng * 8.0 + uTime * 0.25)) * smoothstep(0.32, 0.0, abs(cr - 4.0));
-        base += vec3(0.88, 0.72, 0.34) * (ring1 * 0.28 + ring2 * 0.16 + ticks * 0.22);
+        // Subtle soft bevel highlight on top-left of each tile
+        float bevel = smoothstep(0.42, 0.36, abs(cellUv.x)) * smoothstep(0.42, 0.36, abs(cellUv.y));
+        col += vec3(0.025, 0.028, 0.02) * bevel;
+        col = mix(col, groutCol, grout * 0.65);
 
-        // Subtle hero aura illumination & atmospheric distance darkening (no milky fog!)
-        float distFromHero = length(wp - uCenter);
-        float heroGlow = exp(-distFromHero * distFromHero * 0.015) * 0.09;
-        base += vec3(0.18, 0.55, 0.72) * heroGlow;
+        // Cheerful repeating Toy Arena Pads every 18m
+        vec2 padP = mod(p + 9.0, 18.0) - 9.0;
+        float r = length(padP);
+        float padDisk = 1.0 - smoothstep(4.2, 4.35, r);
+        float ringOuter = smoothstep(0.14, 0.02, abs(r - 4.35));
+        float ringInner = smoothstep(0.10, 0.02, abs(r - 3.35));
+        float ang = atan(padP.y, padP.x);
+        float ticks = smoothstep(0.09, 0.02, abs(r - 3.85)) * step(0.45, cos(ang * 8.0));
 
-        float farFade = smoothstep(38.0, 10.0, distFromHero);
-        base *= (0.38 + 0.62 * farFade);
+        vec3 padTint = vec3(0.94, 0.91, 0.81); // warm cream-gold center court
+        vec3 goldLine = vec3(0.95, 0.72, 0.28);
+        vec3 skyAccent = vec3(0.32, 0.76, 0.94);
 
-        gl_FragColor = vec4(base, 1.0);
+        col = mix(col, padTint, padDisk * 0.55);
+        col = mix(col, goldLine, clamp(ringOuter * 0.82 + ticks * 0.65, 0.0, 1.0));
+        col = mix(col, skyAccent, ringInner * 0.55);
+
+        // Soft warm daylight spotlight around hero + gentle edge framing (never dark/muddy)
+        float dHero = length(p - uCenter);
+        float spotlight = exp(-dHero * dHero * 0.0045) * 0.08;
+        col += vec3(1.0, 0.98, 0.92) * spotlight;
+
+        float edgeShade = smoothstep(18.0, 42.0, dHero);
+        col = mix(col, vec3(0.58, 0.67, 0.72), edgeShade * 0.55);
+
+        gl_FragColor = vec4(col, 1.0);
       }
     `,
   });

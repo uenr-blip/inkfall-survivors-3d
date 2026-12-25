@@ -1,5 +1,5 @@
-export type WeaponId = 'sword' | 'orbit' | 'thunder' | 'lotus' | 'frost' | 'seal';
-export type PassiveId = 'haste' | 'magnet' | 'crit' | 'vitality' | 'might' | 'area';
+export type WeaponId = 'boomerang' | 'drone' | 'tesla' | 'boba' | 'frost' | 'paw';
+export type PassiveId = 'sneakers' | 'magnet' | 'crit' | 'milk' | 'power' | 'scope';
 
 export interface HeroDef {
   id: number;
@@ -11,13 +11,50 @@ export interface HeroDef {
   hp: number;
   speed: number;
   aura: number;
+  accent: string;
   desc: string;
 }
 
 export const HEROES: HeroDef[] = [
-  { id: 0, name: '青莲剑仙', title: '御剑无双', model: 'hero_sword_immortal', yaw: Math.PI * 0.5, starter: 'sword', hp: 120, speed: 6.4, aura: 0x3cd8ff, desc: '初始武器【青莲飞剑】· 敏捷高移速' },
-  { id: 1, name: '赤焰刀尊', title: '业火焚天', model: 'hero_flame_lord', yaw: Math.PI, starter: 'lotus', hp: 150, speed: 5.9, aura: 0xff4e36, desc: '初始武器【赤莲火轮】· 高血高爆发' },
-  { id: 2, name: '九霄雷修', title: '紫霄神罚', model: 'hero_thunder_daoist', yaw: Math.PI, starter: 'thunder', hp: 115, speed: 6.2, aura: 0xc26bff, desc: '初始武器【九霄天雷】· 范围雷击清屏' },
+  {
+    id: 0,
+    name: '柴犬剑客',
+    title: '元气疾风',
+    model: 'toy_hero_shiba',
+    yaw: -Math.PI * 0.5,
+    starter: 'boomerang',
+    hp: 120,
+    speed: 6.7,
+    aura: 0xff7b42,
+    accent: '#ff7b42',
+    desc: '初始武器【回旋光镖】· 高速灵巧全能王',
+  },
+  {
+    id: 1,
+    name: '黑猫忍者',
+    title: '霓虹影刃',
+    model: 'toy_hero_cat',
+    yaw: -Math.PI * 0.5,
+    starter: 'tesla',
+    hp: 110,
+    speed: 6.9,
+    aura: 0xe64cff,
+    accent: '#e64cff',
+    desc: '初始武器【电磁雷塔】· 高暴击闪电清场',
+  },
+  {
+    id: 2,
+    name: '机甲熊',
+    title: '重装炮手',
+    model: 'toy_hero_bear',
+    yaw: -Math.PI * 0.5,
+    starter: 'boba',
+    hp: 155,
+    speed: 6.0,
+    aura: 0x26d8ff,
+    accent: '#26d8ff',
+    desc: '初始武器【爆裂泡泡弹】· 超厚血量范围轰炸',
+  },
 ];
 
 export interface WeaponDef {
@@ -32,12 +69,48 @@ export interface WeaponDef {
 }
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
-  sword: { id: 'sword', icon: '剑', name: '青莲飞剑', desc: '自动齐射穿透飞剑斩杀近敌', evoPair: 'haste', evoName: '万剑归宗', evoDesc: '【超武】五剑扇形极速连射，穿透一切妖魔！', color: 0x3cd8ff },
-  orbit: { id: 'orbit', icon: '阵', name: '太极环剑', desc: '多柄飞剑贴身旋转绞杀妖潮', evoPair: 'magnet', evoName: '诛仙剑阵', evoDesc: '【超武】8 柄炽金巨剑高速狂旋，近身即灭！', color: 0xffe066 },
-  thunder: { id: 'thunder', icon: '雷', name: '九霄天雷', desc: '天降紫霄雷柱劈碎密集妖群', evoPair: 'crit', evoName: '紫霄神罚', evoDesc: '【超武】连环天雷风暴，必触发双倍暴击！', color: 0xc26bff },
-  lotus: { id: 'lotus', icon: '火', name: '赤莲火轮', desc: '抛射爆裂红莲，炸出灼烧范围伤', evoPair: 'vitality', evoName: '红莲业火', evoDesc: '【超武】双发巨型业火连环爆，焚尽八荒！', color: 0xff522e },
-  frost: { id: 'frost', icon: '冰', name: '玄冰剑气', desc: '释放寒霜震波减速并冻伤群妖', evoPair: 'area', evoName: '极寒领域', evoDesc: '【超武】360° 极寒冰环高频爆裂，冰封全场！', color: 0x6ef2ff },
-  seal: { id: 'seal', icon: '印', name: '八卦镇印', desc: '在妖群脚下砸落巨型金印震伤', evoPair: 'might', evoName: '混元天印', evoDesc: '【超武】双重混元震地金印，毁天灭地！', color: 0xf7cf68 },
+  boomerang: {
+    id: 'boomerang', icon: '镖', name: '回旋光镖',
+    desc: '自动齐射高能光镖，穿透一排淘气怪',
+    evoPair: 'sneakers', evoName: '幻影飞镖阵',
+    evoDesc: '【超武】五连光镖极速狂飙，全屏穿透收割！',
+    color: 0xff7b42,
+  },
+  drone: {
+    id: 'drone', icon: '机', name: '环绕无人机',
+    desc: '可爱迷你无人机绕身高速旋转撞飞怪物',
+    evoPair: 'magnet', evoName: '量子光刃盾',
+    evoDesc: '【超武】8 台炽金量子无人机高速绞杀，近身即灭！',
+    color: 0xffd233,
+  },
+  tesla: {
+    id: 'tesla', icon: '电', name: '电磁雷塔',
+    desc: '随机召唤霓虹电弧劈碎怪堆',
+    evoPair: 'crit', evoName: '超载电磁炮',
+    evoDesc: '【超武】六道超载电磁雷暴，必出双倍暴击！',
+    color: 0xd94cff,
+  },
+  boba: {
+    id: 'boba', icon: '炮', name: '爆裂泡泡弹',
+    desc: '抛射高弹糖果炸弹，炸出大范围冲击波',
+    evoPair: 'milk', evoName: '彩虹核爆弹',
+    evoDesc: '【超武】三连发巨型彩虹炸弹，全屏炸翻天！',
+    color: 0xff4c78,
+  },
+  frost: {
+    id: 'frost', icon: '冰', name: '急冻冰霜波',
+    desc: '周期性释放薄荷冰环，冻结并减速怪潮',
+    evoPair: 'scope', evoName: '绝对零度环',
+    evoDesc: '【超武】360° 超大范围极寒冻爆，全场变冰雕！',
+    color: 0x3be8ff,
+  },
+  paw: {
+    id: 'paw', icon: '爪', name: '天降巨爪锤',
+    desc: '在怪群头顶砸落巨型玩具重锤震碎地面',
+    evoPair: 'power', evoName: '泰坦巨爪锤',
+    evoDesc: '【超武】双重泰坦金锤连环砸地，毁天灭地！',
+    color: 0xffb82e,
+  },
 };
 
 export interface PassiveDef {
@@ -48,16 +121,16 @@ export interface PassiveDef {
 }
 
 export const PASSIVES: Record<PassiveId, PassiveDef> = {
-  haste: { id: 'haste', icon: '💨', name: '疾风步', desc: '移速 +10%，全武器攻速 +12%（可合成万剑归宗）' },
-  magnet: { id: 'magnet', icon: '🧲', name: '聚灵玉', desc: '吸珠范围 +35%，经验 +15%（可合成诛仙剑阵）' },
-  crit: { id: 'crit', icon: '✧', name: '暴击心法', desc: '暴击率 +12%，暴伤 2×（可合成紫霄神罚）' },
-  vitality: { id: 'vitality', icon: '♥', name: '炼体神功', desc: '气血上限 +30 并回血（可合成红莲业火）' },
-  might: { id: 'might', icon: '▲', name: '重剑无锋', desc: '全武器伤害 +20%（可合成混元天印）' },
-  area: { id: 'area', icon: '◎', name: '灵脉扩张', desc: '全技能范围 +20%（可合成极寒领域）' },
+  sneakers: { id: 'sneakers', icon: '鞋', name: '涡轮潮鞋', desc: '移速 +10%，全武器攻速 +12%（合成幻影飞镖阵）' },
+  magnet: { id: 'magnet', icon: '磁', name: '超级吸铁石', desc: '吸珠范围 +35%，经验 +15%（合成量子光刃盾）' },
+  crit: { id: 'crit', icon: '镜', name: '暴击护目镜', desc: '暴击率 +12%，暴伤 2×（合成超载电磁炮）' },
+  milk: { id: 'milk', icon: '奶', name: '元气能量饮', desc: '血量上限 +30 并回血（合成彩虹核爆弹）' },
+  power: { id: 'power', icon: '拳', name: '超能电池', desc: '全武器伤害 +20%（合成泰坦巨爪锤）' },
+  scope: { id: 'scope', icon: '扩', name: '广角增幅器', desc: '全技能范围 +20%（合成绝对零度环）' },
 };
 
 export interface MetaSave {
-  stones: number;
+  coins: number;
   heroIdx: number;
   bestTime: number;
   bestKills: number;
@@ -66,13 +139,13 @@ export interface MetaSave {
   upSpeed: number;
 }
 
-const SAVE_KEY = 'inkfall_survivors_save_v1';
+const SAVE_KEY = 'paw_squad_survivors_v1';
 
 export function loadSave(): MetaSave {
   try {
     const r = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
     return {
-      stones: Number(r.stones) || 0,
+      coins: Number(r.coins) || 0,
       heroIdx: Number(r.heroIdx) || 0,
       bestTime: Number(r.bestTime) || 0,
       bestKills: Number(r.bestKills) || 0,
@@ -81,7 +154,7 @@ export function loadSave(): MetaSave {
       upSpeed: Number(r.upSpeed) || 0,
     };
   } catch {
-    return { stones: 0, heroIdx: 0, bestTime: 0, bestKills: 0, upMight: 0, upHp: 0, upSpeed: 0 };
+    return { coins: 0, heroIdx: 0, bestTime: 0, bestKills: 0, upMight: 0, upHp: 0, upSpeed: 0 };
   }
 }
 
